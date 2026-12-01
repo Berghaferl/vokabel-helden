@@ -1,9 +1,9 @@
 // Einfacher Service Worker: Netzwerk zuerst, bei fehlendem Netz aus dem Cache.
-const CACHE = 'vokabel-helden-v13';
+const CACHE = 'vokabel-helden-v14';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -19,7 +19,7 @@ self.addEventListener('fetch', (e) => {
   // Nur eigene Dateien der App: Anfragen an andere Server (Sync, Claude-API) nie abfangen oder zwischenspeichern
   if (new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })   // immer beim Server nachfragen (GitHub Pages cacht sonst bis zu 10 Minuten)
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});

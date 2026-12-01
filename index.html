@@ -331,6 +331,7 @@ details.how summary{font-weight:800;cursor:pointer;margin:12px 0 4px;color:var(-
 
 /* ---------- Konstanten ---------- */
 const MAXPOT = 4;                       // Lern-Töpfe 1..4; die 5. richtige Antwort = Topf 5 = erledigt (Pokal)
+const APP_VERSION = '14';   // = Cache-Nummer in sw.js; steht unten in den Einstellungen
 const KEY = 'vokabel-helden.v1';
 const SYNCKEY = 'vokabel-helden.sync';     // Server-Adresse/Passwort: bewusst NICHT in DB (kein Backup, kein Sync)
 const SYNC = {cfg:null, timer:0, busy:false, pending:false, state:'idle', err:'', last:0, lastTry:0, applying:false};
@@ -1394,7 +1395,10 @@ function viewSettings(){
     <p class="small muted" id="storeInfo" style="margin:0"></p></div>
   <div class="panel"><h3>Fortschritt</h3>
     <button class="btn bad" data-act="resetProgress">🔄 Lernstand zurücksetzen</button>
-    <p class="small muted" style="margin:10px 0 0">Alle Vokabeln landen wieder im Neu-Stapel. Die Vokabeln selbst bleiben.</p></div>`;
+    <p class="small muted" style="margin:10px 0 0">Alle Vokabeln landen wieder im Neu-Stapel. Die Vokabeln selbst bleiben.</p></div>
+  <div class="panel"><h3>App-Version</h3>
+    <p class="small" style="margin:0 0 10px">Version <b>${APP_VERSION}</b></p>
+    <button class="btn ghost" data-act="reloadApp">🔄 Update holen (Vokabeln und Lernstand bleiben)</button></div>`;
 }
 
 /* ----- Übung starten ----- */
@@ -2061,6 +2065,12 @@ const A={
     const name=l==='es'?'Spanisch':'Englisch';
     if(DB.pages.length && !untouchedSeed() && !await askConfirm(`Alle Vokabeln auf diesem Gerät gelten dann als ${name}-Vokabeln (Aussprache, Mikrofon, Prüfung). Nur umstellen, wenn dieses Gerät ${name} lernt.`,'Umstellen',true)) return;
     setLang(l); toast('Sprache: '+name); render();
+  },
+  reloadApp:async()=>{
+    toast('Lade die neueste Version …');
+    try{ if('serviceWorker' in navigator){ const rs=await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r=>r.unregister())); } }catch(e){}
+    try{ if(window.caches){ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); } }catch(e){}
+    setTimeout(()=>{ location.href=location.pathname+'?u='+Date.now(); },400);   // Lernstand liegt in localStorage und bleibt erhalten
   },
   sayExForm:()=>{ const v=(($('#wfEx')||{}).value||'').trim(); if(!v){ toast('Hier steht noch kein Satz.'); return; } unlockAudio(); say(v,'en',DB.settings.rate); },
   genExForm:async()=>{
