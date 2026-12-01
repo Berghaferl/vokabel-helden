@@ -778,6 +778,8 @@ function bestVoice(lang){
     -(/compact|eloquence|novelty|whisper|bad news|bahh|boing|bells|bubbles|cellos|deranged|good news|hysterical|organ|trinoids|zarvox|jester|superstar|grandma|grandpa|flo|reed|rocko|sandy|shelley|eddy/i.test(v.name)?20:0);
   return [...pool].sort((a,b)=>score(b)-score(a))[0];
 }
+// true, wenn das Gerät Stimmen kennt, aber keine für die Fremdsprache (Spanisch/Englisch)
+function noTlVoice(){ return TTS_OK && VOICES.length>0 && !VOICES.some(v=>vlang(v).startsWith(tl())); }
 function speakText(w, lang){
   if(lang==='en'){ const t=longestVariant(splitPl(w.enSay || w.en).head,3).replace(/\.{2,}|…/g,' ').replace(/\s+/g,' ').trim(); return isEs() ? t.replace(/\s*\/\s*/g,', ') : t; }
   return longestVariant(w.deSay || w.de,2).replace(/\.{2,}|…/g,' ').replace(/\//g,', ').replace(/\s+/g,' ').trim();
@@ -1365,6 +1367,7 @@ function viewSettings(){
     <label class="field"><span>Deutsche Stimme</span><select data-sel="deVoice">${opt(deV,st.deVoice,'Automatisch')}</select></label>
     <div class="seg"><button data-act="testVoice" data-l="en">${tlFlag()} Testen</button><button data-act="testVoice" data-l="de">🇩🇪 Testen</button></div>
     ${!TTS_OK?'<p class="small" style="color:var(--bad-d)">Dieses Gerät/dieser Browser kann nicht vorlesen.</p>':''}
+    ${noTlVoice()?`<p class="small" style="color:var(--bad-d)">Auf diesem Gerät ist keine ${tlAdj()} Stimme installiert, deshalb wird nichts oder in der falschen Sprache vorgelesen. Auf dem iPad/iPhone: Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → ${tlName()} → eine Stimme laden. Danach die App neu öffnen.</p>`:''}
   </div>
   ${exSettingsHTML(sw)}
   ${scanSettingsHTML()}
@@ -1474,6 +1477,7 @@ function renderQuiz(){
     </div>
     <div class="potwrap"><div class="pots" id="pots">${potsHTML(counts,S.theme,{src:lvlKey(lvl)})}</div></div></div>`;
   renderAnswerArea();
+  if(S.i===0 && !S.voiceWarned && noTlVoice()){ S.voiceWarned=true; setTimeout(()=>toast('Keine '+tlAdj()+' Stimme auf diesem Gerät – siehe Einstellungen → Ton & Sprache.'),900); }
   if(DB.settings.speakQ) setTimeout(()=>{ if(S&&curItem()===it&&S.ph==='ask') sayWord(w, dir.from==='en'?'en':'de'); }, 350);
 }
 // Wie viele Buchstaben der Lösung gerade sichtbar sind: Tipps + (beim Schreiben) der erste Buchstabe nach einem Fehlversuch
