@@ -45,6 +45,12 @@ Vorinstalliert ist Seite 190 („Nice to meet you!“, 39 Einträge).
 - **Synchronisieren (optional):** Einstellungen → Synchronisieren gleicht Vokabeln und Lernstand mit einem eigenen Server ab (Anleitung: `ANLEITUNG-Synology.md`). Ohne Server arbeitet die App wie bisher nur auf dem Gerät.
 - **Gezielt aus einem Topf üben:** Meine Töpfe → Topf antippen → 10, 20 oder alle üben.
 
+## Zweite Sprache (Spanisch) und getrennte Vokabeln
+
+- **Sprache:** Einstellungen → „Sprache der Vokabeln“ → Englisch oder Spanisch. Das stellt Aussprache (es-ES), Mikrofon, Prüfung (Akzente egal, ñ zählt, Artikel optional, Zahlen bis 999), Foto-Scan-Auftrag und Beispielsätze um. Beim Schreiben gibt es eine Sonderzeichen-Leiste (ñ á é í ó ú ü ¿ ¡). Beim Tipp-Knopf bleibt der Artikel (el, la …) stehen, geraten wird das Wort.
+- **Eigener Bereich auf dem Sync-Server:** Beim Verbinden gibt es das Feld „Bereich“. Leer = der bisherige gemeinsame Bestand (z. B. Edda/Englisch). Mit einem Namen (z. B. `spanisch`) legt der Server eine eigene Datei `data-spanisch.json` an, Vokabeln und Lernstand sind dann komplett getrennt. Die Sprache wird mit synchronisiert: Ein zweites Gerät, das sich mit demselben Bereich verbindet, stellt sich selbst auf Spanisch um.
+- **Server aktualisieren:** Dafür braucht der Server die neue `server/server.js` (ältere Versionen kennen keine Bereiche; die App verweigert dann das Verbinden mit Bereich, damit nichts im falschen Bestand landet). Auf der Synology: neue `server.js` in `docker/vokabel-sync/` per File Station überschreiben, dann den Container `vokabel-sync` neu starten. Bestehende Daten (`data/data.json`) bleiben unberührt.
+
 ## Neue Seiten hinzufügen (Tochter/Frau können das selbst)
 
 ### Mit Foto-Scan (empfohlen)

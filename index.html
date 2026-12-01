@@ -196,6 +196,8 @@ nav.tabs button.on{background:#F1ECFF;color:var(--primary-d)}
 .hintrow{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:12px}
 .hintrow .btn{min-height:50px;font-size:17px;padding:0 20px}
 .hintrow .skip{margin:2px auto 0}
+.accents{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px}
+.accents button{min-width:44px;height:44px;border-radius:12px;border:2px solid var(--line,#ddd);background:#fff;font:inherit;font-size:20px;font-weight:800;color:var(--ink);padding:0 8px}
 .ex{font-size:18px;font-weight:700;color:var(--ink);margin-top:8px;line-height:1.35}
 .exrow{font-size:14px;color:var(--muted);font-weight:600;margin-top:2px}
 .fb{margin-top:14px;border-radius:24px;padding:14px 16px;text-align:center;border:3px solid}
@@ -341,6 +343,13 @@ const POTCAP = {n:'Neu', w:'Falsch', 1:'1', 2:'2', 3:'3', 4:'4', 5:'Fertig'};
 const DIRS = {'de-en':{from:'de',to:'en'}, 'en-de':{from:'en',to:'de'}};
 const FLAG = {de:'🇩🇪', en:'🇬🇧'};
 const LANGNAME = {de:'Deutsch', en:'Englisch'};
+/* Zielsprache dieses Geräts: 'en' (Englisch) oder 'es' (Spanisch). Intern heißt die Fremdsprache weiter "en" (Felder w.en, Richtung de-en). */
+function tl(){ try{ return DB.settings.lang==='es' ? 'es' : 'en'; }catch(e){ return 'en'; } }
+const isEs = () => tl()==='es';
+const tlName = () => isEs() ? 'Spanisch' : 'Englisch';
+const tlAdj = () => isEs() ? 'spanische' : 'englische';
+const tlFlag = () => isEs() ? '🇪🇸' : '🇬🇧';
+function applyLang(){ FLAG.en=tlFlag(); LANGNAME.en=tlName(); }
 const THEMES = ['jar','pot','bin'];
 
 const SEED = `# Seite 190 | Nice to meet you!
@@ -385,11 +394,31 @@ a beach [ə ˈbiːtʃ] | ein Strand
 Cyril's song [sɒŋ] | Cyrils Lied
 `;
 
-const AI_PROMPT = `Das Foto zeigt eine Vokabelseite aus einem Englischbuch (Spalten: englisches Wort, Lautschrift in eckigen Klammern, deutsche Übersetzung). Gib jede Vokabel als eigene Zeile aus, genau in diesem Format:
+const AI_PROMPT_EN = `Das Foto zeigt eine Vokabelseite aus einem Englischbuch (Spalten: englisches Wort, Lautschrift in eckigen Klammern, deutsche Übersetzung). Gib jede Vokabel als eigene Zeile aus, genau in diesem Format:
 englisch [Lautschrift] | deutsch
 Regeln: Die Lautschrift genau so übernehmen, wie sie gedruckt ist. Mehrere deutsche Bedeutungen mit Semikolon trennen. Pluralhinweise („fish, pl fish“) und Klammern („listen (to)“) genau wie im Buch übernehmen. Steht keine deutsche Übersetzung da (z. B. bei Zahlen), ergänze die richtige. Keine Beispielsätze, keine Grammatik-Kästen, keine Nummerierung. Die erste Zeile lautet: # Seite <Seitenzahl> | <Überschrift der Lektion>. Antworte nur mit diesen Zeilen, ohne weiteren Text.`;
 
+const AI_PROMPT_ES = `Das Foto zeigt eine Seite aus dem Vokabelverzeichnis eines Spanischbuchs. Die Vokabeln können in Tabellen stehen (spanisch links, deutsch rechts), in Wortkästen („el balcón – der Balkon“), in Reihen nebeneinander („enero Januar … abril April …“, das Spanische meist fett, das Deutsche normal) oder mit Beispielsatz und Bildchen daneben. Gib jede Vokabel als eigene Zeile aus, genau in diesem Format:
+spanisch | deutsch
+Regeln:
+- Artikel (el, la, los, las), Akzente, ñ sowie ¿ und ¡ genau wie gedruckt übernehmen.
+- Mehrere deutsche Bedeutungen mit Semikolon trennen. Ein vorangestelltes „hier:“ weglassen, nur die Bedeutungen übernehmen.
+- Klammern wie „(am) Montag“ oder „listen (to)“ genau übernehmen. Hinweise wie „(= el cumple fam.)“ als „(= el cumple)“ schreiben, also ohne „fam.“.
+- Nur Vokabelpaare ausgeben. Weglassen: Beispielsätze, Bildbeschriftungen, Pfeile mit Verweisen („→ la semana“), englische Vergleichswörter, Überschriften der Wortkästen („Los meses del año“), Seitenköpfe.
+- Steht eine Seitenzahl auf dem Foto, schreibe als allererste Zeile: # Seite <Zahl> | <Überschrift der Lektion, z. B. Módulo 2>
+- Steht keine deutsche Übersetzung da, ergänze die richtige.`;
+const aiPrompt = () => isEs() ? AI_PROMPT_ES : AI_PROMPT_EN;
+
 /* ---------- Hilfsfunktionen ---------- */
+// Die mitgelieferte Englisch-Seite 190 ist nur ein Beispiel: unberührt wird sie beim Umstellen auf Spanisch entfernt
+function untouchedSeed(){ return DB.pages.length===1 && DB.pages[0].id==='p190' && !Object.keys(DB.prog||{}).length; }
+function setLang(l, o={}){
+  if((l!=='en' && l!=='es') || tl()===l) return;
+  if(untouchedSeed()){ DB.pages=[]; DB.settings.selected=[]; }
+  DB.settings.lang=l; applyLang();
+  if(!o.noStamp) stampIn(DB,'cfg:lang');
+  save();
+}
 const $ = (s, el=document) => el.querySelector(s);
 const $$ = (s, el=document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -443,8 +472,9 @@ function parseVocabText(text, defPage, defTitle){
 }
 
 /* ---------- Daten ---------- */
-const DEF = {scanModel:'claude-sonnet-5-5', reward:'mix', cheer:true, theme:'mix', sound:true, speakQ:true, speakA:true, speakEx:true, autoEx:true, rate:0.9, enVoice:'', deVoice:'', size:10, dir:'mix', mode:'speak', selected:[], name:''};
+const DEF = {scanModel:'claude-sonnet-5-5', reward:'mix', cheer:true, theme:'mix', sound:true, speakQ:true, speakA:true, speakEx:true, autoEx:true, rate:0.9, enVoice:'', esVoice:'', deVoice:'', lang:'en', size:10, dir:'mix', mode:'speak', selected:[], name:''};
 let DB = loadDB();
+applyLang();
 
 function seedDB(){
   const db={pages:[], prog:{}, ts:{}, settings:{...DEF}, stats:{days:[], right:0, wrong:0, sessions:0, today:{d:'',n:0}}};
@@ -542,13 +572,25 @@ function spreadSameWord(arr){
 }
 
 /* ---------- Antworten prüfen ---------- */
+const ART_ES=/^(?:(?:el|la|los|las|un|una|unos|unas)\s+)+/;
 const ART_EN=/^(the|a|an)\s+/, ART_DE=/^(der|die|das|ein|eine|einen|einem|einer)\s+/;
 const ONES_EN=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
 const TENS_EN=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
 const ONES_DE=['null','eins','zwei','drei','vier','fuenf','sechs','sieben','acht','neun','zehn','elf','zwoelf','dreizehn','vierzehn','fuenfzehn','sechzehn','siebzehn','achtzehn','neunzehn'];
 const TENS_DE=['','','zwanzig','dreissig','vierzig','fuenfzig','sechzig','siebzig','achtzig','neunzig'];
+const ONES_ES=['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce','trece','catorce','quince','dieciseis','diecisiete','dieciocho','diecinueve','veinte','veintiuno','veintidos','veintitres','veinticuatro','veinticinco','veintiseis','veintisiete','veintiocho','veintinueve'];
+const TENS_ES=['','','','treinta','cuarenta','cincuenta','sesenta','setenta','ochenta','noventa'];
+const HUND_ES=['','ciento','doscientos','trescientos','cuatrocientos','quinientos','seiscientos','setecientos','ochocientos','novecientos'];
+function numEs(n){
+  const below100=k=>k<30 ? ONES_ES[k] : TENS_ES[Math.floor(k/10)]+(k%10?' y '+ONES_ES[k%10]:'');
+  if(n<100) return below100(n);
+  if(n===100) return 'cien';
+  const h=Math.floor(n/100), r=n%100;
+  return HUND_ES[h]+(r?' '+below100(r):'');
+}
 function numWords(n, lang){
   n=+n; if(!(n>=0 && n<1000)) return null;
+  if(lang==='en' && isEs()) return numEs(n);
   const en=lang==='en';
   const below100=k=>{
     if(k<20) return (en?ONES_EN:ONES_DE)[k];
@@ -611,13 +653,16 @@ const EX_SEED = {
   'cyril\'s song':'I like Cyril\'s song.'
 };
 const exKey = w => stripParens(enDisp(w)).toLowerCase().replace(/[\u2019\u2018]/g,"'").replace(/[.?!,]/g,'').replace(/\s+/g,' ').trim();
-const exOf = w => String((w && w.ex) || (w && EX_SEED[exKey(w)]) || '').trim();
+const exOf = w => String((w && w.ex) || (w && !isEs() && EX_SEED[exKey(w)]) || '').trim();
 const exRowHTML = w => exOf(w) ? `<div class="exrow">💬 ${esc(exOf(w))}</div>` : '';
 function normBase(s){
-  return String(s).toLowerCase().replace(/[’‘´`]/g,"'")
+  return String(s).normalize('NFC').toLowerCase().replace(/[’‘´`]/g,"'")
+    .replace(/[áàâ]/g,'a').replace(/[éèê]/g,'e').replace(/[íìî]/g,'i').replace(/[óòô]/g,'o').replace(/[úùû]/g,'u')   // Akzente zählen nicht (Spanisch); ñ bleibt
     .replace(/ß/g,'ss').replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue')
-    .replace(/\.{2,}|…/g,' ').replace(/[.,!?;:"„“”«»()\[\]\/]/g,' ').replace(/\s+/g,' ').trim();
+    .replace(/\.{2,}|…/g,' ').replace(/[.,!?;:"„“”«»()\[\]\/¿¡]/g,' ').replace(/\s+/g,' ').trim();
 }
+// Fremdsprache auf Spanisch: ü (güe, güi) wie u behandeln, nicht wie "ue"
+function normL(s, lang){ return (lang==='en' && isEs()) ? normBase(String(s).replace(/ü/gi,'u')) : normBase(s); }
 function expandContr(s){
   return s.replace(/\bi'm\b/g,'i am').replace(/\b(you|we|they)'re\b/g,'$1 are')
     .replace(/\b(what|where|who|how|it|that|here|there|he|she)'s\b/g,'$1 is');
@@ -625,28 +670,32 @@ function expandContr(s){
 function canon(s, lang, homo){
   let r=s.replace(/-/g,' ').split(' ').filter(Boolean).map(t=>{
     if(/^\d{1,3}$/.test(t)) t = numWords(t,lang) || t;
-    if(homo && lang==='en') t = HOMO_EN[t] || t;
+    if(homo && lang==='en' && !isEs()) t = HOMO_EN[t] || t;
     return t;
   }).join(' ');
   // "one hundred and twenty" = "one hundred twenty"; "a hundred" = "one hundred"; "einhundert" = "hundert"
-  if(lang==='en') r=r.replace(/\bhundred and\b/g,'hundred').replace(/^a hundred\b/,'one hundred');
+  if(lang==='en'){ if(!isEs()) r=r.replace(/\bhundred and\b/g,'hundred').replace(/^a hundred\b/,'one hundred'); }
   else r=r.replace(/\beinhundert/g,'hundert');
   return r;
 }
 function answersFor(w, lang){
   const set=new Set();
   const add=(s)=>{
-    s=normBase(s); if(!s) return;
-    const forms = lang==='en' ? [s, expandContr(s)] : [s];
+    s=normL(s,lang); if(!s) return;
+    const forms = (lang==='en' && !isEs()) ? [s, expandContr(s)] : [s];
     forms.forEach(x=>{
       set.add(x);
-      const y=x.replace(lang==='en'?ART_EN:ART_DE,'');
+      const y=x.replace(lang==='en'?(isEs()?ART_ES:ART_EN):ART_DE,'');
       if(y) set.add(y);
+      // Spanisch: "olvidar algo" auch als "olvidar"; Deutsch: "etw. vergessen" auch als "vergessen"
+      const z = lang==='en' ? (isEs() ? x.replace(/\s+(algo|alguien|a alguien)$/,'') : x) : x.replace(/^(etw|jdn|jdm|jd)\s+/,'');
+      if(z && z!==x){ set.add(z); const zz=z.replace(lang==='en'?ART_ES:ART_DE,''); if(zz) set.add(zz); }
     });
   };
   const addP=(str,mw)=>parenVariants(str,mw).forEach(add);
   if(lang==='en'){
     addP(splitPl(w.en).head,3);
+    if(isEs()){ const hd=splitPl(w.en).head; if(/\s\/\s/.test(hd)) hd.split(/\s+\/\s+/).forEach(x=>addP(x,3)); }   // "el amigo / la amiga": jede Form gilt
     for(const m of String(w.en).matchAll(/\(\s*=\s*([^)]*)\)/g)) add(m[1]);
     (w.enOk||[]).forEach(x=>addP(x,3));
   }else{
@@ -671,7 +720,7 @@ function tolerance(len){ return len<=5 ? 0 : len<=8 ? 1 : 2; }   // kurze Wörte
 // Gesprochen: großzügig (Erkennung ist nicht perfekt)
 function matchSpoken(w, lang, heardList, strict){
   const acc=answersFor(w,lang).map(a=>canon(a,lang,true));
-  const hs=heardList.map(h=>canon(normBase(h),lang,true));
+  const hs=heardList.map(h=>canon(normL(h,lang),lang,true));
   const top=hs[0]||'';
   const nospace=x=>x.replace(/ /g,'');
   for(let i=0;i<hs.length;i++){
@@ -691,20 +740,22 @@ function matchSpoken(w, lang, heardList, strict){
 // Geschrieben: genau (Groß-/Kleinschreibung und Satzzeichen egal, Rechtschreibung nicht)
 function matchTyped(w, lang, typed){
   const acc=answersFor(w,lang).map(a=>canon(a,lang,false));
-  const t=canon(normBase(typed),lang,false);
+  const t=canon(normL(typed,lang),lang,false);
   return !!t && acc.includes(t);
 }
-const HLETTER=/[A-Za-zÄÖÜäöüß]/;
+const HLETTER=/[A-Za-zÄÖÜäöüßñÑáéíóúÁÉÍÓÚ]/;
 // Die Lösung als Buchstabenfolge: nur die Buchstaben zählen, Leerzeichen und Satzzeichen bleiben stehen
 function hintInfo(w, lang){
   const full = lang==='en' ? stripParens(enDisp(w)) : stripParens(w.de).split(/[;,\/]/)[0].trim();
   const chars=[...full];
-  return {chars, total:chars.filter(c=>HLETTER.test(c)).length};
+  // Spanisch: der Artikel (el, la …) steht immer da, geraten wird das Wort dahinter
+  const am = lang==='en' && isEs() ? full.match(ART_ES) : null, fixed = am ? [...am[0]].length : 0;
+  return {chars, fixed, total:chars.filter((c,i)=>i>=fixed && HLETTER.test(c)).length};
 }
 // Die ersten n Buchstaben sichtbar, der Rest als Strich
 function hintPattern(w, lang, n){
-  let k=0;
-  return hintInfo(w,lang).chars.map(c=>HLETTER.test(c) ? (k++<n ? c : '_') : c).join(' ');
+  let k=0; const info=hintInfo(w,lang);
+  return info.chars.map((c,i)=> i<info.fixed ? c : HLETTER.test(c) ? (k++<n ? c : '_') : c).join(' ');
 }
 const typedHint=(w,lang)=>hintPattern(w,lang,1);
 
@@ -714,19 +765,21 @@ let VOICES=[];
 function loadVoices(){ if(TTS_OK) VOICES=speechSynthesis.getVoices()||[]; }
 if(TTS_OK){ loadVoices(); speechSynthesis.onvoiceschanged=loadVoices; }
 const vlang = v => String(v.lang||'').replace('_','-').toLowerCase();
+const ttsLoc = lang => lang==='en' ? (isEs()?'es-ES':'en-GB') : 'de-DE';
 function bestVoice(lang){
-  const pref = lang==='en' ? DB.settings.enVoice : DB.settings.deVoice;
-  const all=VOICES.filter(v=>vlang(v).startsWith(lang));
+  const pfx = lang==='en' ? tl() : lang;
+  const pref = lang==='en' ? (isEs()?DB.settings.esVoice:DB.settings.enVoice) : DB.settings.deVoice;
+  const all=VOICES.filter(v=>vlang(v).startsWith(pfx));
   if(!all.length) return null;
   if(pref){ const p=all.find(v=>v.voiceURI===pref); if(p) return p; }
-  const exact=all.filter(v=>vlang(v)===(lang==='en'?'en-gb':'de-de'));
+  const exact=all.filter(v=>vlang(v)===ttsLoc(lang).toLowerCase());
   const pool=exact.length?exact:all;
   const score=v=>(/premium|enhanced|erweitert|verbessert/i.test(v.name)?10:0)+(/siri/i.test(v.name)?5:0)+(v.localService?1:0)
     -(/compact|eloquence|novelty|whisper|bad news|bahh|boing|bells|bubbles|cellos|deranged|good news|hysterical|organ|trinoids|zarvox|jester|superstar|grandma|grandpa|flo|reed|rocko|sandy|shelley|eddy/i.test(v.name)?20:0);
   return [...pool].sort((a,b)=>score(b)-score(a))[0];
 }
 function speakText(w, lang){
-  if(lang==='en') return longestVariant(splitPl(w.enSay || w.en).head,3).replace(/\.{2,}|…/g,' ').replace(/\s+/g,' ').trim();
+  if(lang==='en'){ const t=longestVariant(splitPl(w.enSay || w.en).head,3).replace(/\.{2,}|…/g,' ').replace(/\s+/g,' ').trim(); return isEs() ? t.replace(/\s*\/\s*/g,', ') : t; }
   return longestVariant(w.deSay || w.de,2).replace(/\.{2,}|…/g,' ').replace(/\//g,', ').replace(/\s+/g,' ').trim();
 }
 let speakToken=0;
@@ -738,7 +791,7 @@ function say(text, lang, rate){
     setTimeout(()=>{
       if(tok!==speakToken){ resolve(); return; }
       const u=new SpeechSynthesisUtterance(text);
-      u.lang = lang==='en' ? 'en-GB' : 'de-DE';
+      u.lang = ttsLoc(lang);
       const v=bestVoice(lang); if(v) u.voice=v;
       u.rate=rate ?? DB.settings.rate; u.pitch=1; u.volume=1;
       u.onend=u.onerror=()=>resolve();
@@ -753,7 +806,7 @@ async function sayWord(w, kind){
   if(kind==='ex') return say(exOf(w),'en',DB.settings.rate);
   if(kind==='slow') return say(speakText(w,'en'),'en',0.45);
   if(kind==='spell'){
-    const letters=speakText(w,'en').replace(/[^A-Za-z]/g,' ').split(/\s+/).join(' ');
+    const letters=speakText(w,'en').replace(/[^A-Za-zñÑáéíóúüÁÉÍÓÚÜ]/g,' ').split(/\s+/).join(' ');
     const spelled=[...letters.replace(/\s/g,'')].map(c=>c.toUpperCase()).join(', ');
     await say(spelled,'en',0.6);
     return;
@@ -1194,14 +1247,14 @@ function viewLearn(){
   <p class="legend"><span class="dot" style="background:#CFC8F0"></span><b>neu</b> = noch nie gefragt &nbsp; <span class="dot" style="background:#FFB454"></span><b>am Üben</b> = liegt in einem Topf &nbsp; <span class="dot" style="background:#2ED3A5"></span><b>fertig</b> = 5× richtig (Zahlen für die gewählte Richtung)</p>
   ${pages || `<div class="panel">Noch keine Vokabeln. Unter „Vokabeln“ kannst du Seiten hinzufügen.</div>`}
   <div class="panel"><h3>Richtung</h3><div class="seg">
-    ${[['de-en','🇩🇪 → 🇬🇧','Deutsch fragen'],['en-de','🇬🇧 → 🇩🇪','Englisch fragen'],['mix','🔀 Gemischt','beides']].map(([v,t,s])=>`<button data-act="setOpt" data-k="dir" data-v="${v}" class="${st.dir===v?'on':''}">${t}<small>${s}</small></button>`).join('')}
+    ${[['de-en','🇩🇪 → '+tlFlag(),'Deutsch fragen'],['en-de',tlFlag()+' → 🇩🇪',tlName()+' fragen'],['mix','🔀 Gemischt','beides']].map(([v,t,s])=>`<button data-act="setOpt" data-k="dir" data-v="${v}" class="${st.dir===v?'on':''}">${t}<small>${s}</small></button>`).join('')}
   </div></div>
   <div class="panel"><h3>Wie antworten?</h3><div class="seg">
     ${[['speak','🎤 Sprechen','einsprechen'],['write','⌨️ Schreiben','tippen'],['mix','🎲 Zufall','mal so, mal so'],['reveal','🃏 Aufdecken','selbst prüfen']].map(([v,t,s])=>`<button data-act="setOpt" data-k="mode" data-v="${v}" class="${st.mode===v?'on':''}">${t}<small>${s}</small></button>`).join('')}
   </div></div>
   <div class="panel"><h3>Wie viele ${unitName()}?</h3><div class="seg">
     ${[['10','10'],['20','20'],['all','Alle']].map(([v,t])=>`<button data-act="setOpt" data-k="size" data-v="${v}" class="${String(st.size)===v?'on':''}">${t}</button>`).join('')}
-  </div>${st.dir==='mix'?'<p class="small muted" style="margin:10px 0 0">Gemischt: Jede Vokabel wird einmal auf Deutsch und einmal auf Englisch gefragt (jeweils mit eigenen Töpfen). Das zählt als zwei Fragen.</p>':''}</div>`;
+  </div>${st.dir==='mix'?'<p class="small muted" style="margin:10px 0 0">Gemischt: Jede Vokabel wird einmal auf Deutsch und einmal auf '+tlName()+' gefragt (jeweils mit eigenen Töpfen). Das zählt als zwei Fragen.</p>':''}</div>`;
 }
 function unitName(){ return DB.settings.dir==='mix' ? 'Fragen' : 'Vokabeln'; }
 function startBar(){
@@ -1273,7 +1326,7 @@ function viewWords(){
     <div class="pgmain"><div class="pgtitle">Seite ${p.page}</div><div class="pgsub">${esc(p.title||'')} · ${p.words.length} Vokabeln</div></div><div style="font-size:22px">✏️</div></div>`).join('');
   const q=normBase(UI.wq||'');
   return `<div class="hero"><div class="owl">📚</div><div class="bubble">Hier verwaltest du die Vokabeln. Oben kannst du alles durchsuchen – wie in einem Wörterbuch.</div></div>
-  <input class="srch" id="wsearch" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="🔎 Suchen (Englisch oder Deutsch)" value="${esc(UI.wq||'')}" aria-label="Vokabeln suchen">
+  <input class="srch" id="wsearch" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="🔎 Suchen (${tlName()} oder Deutsch)" value="${esc(UI.wq||'')}" aria-label="Vokabeln suchen">
   <div id="wres" style="margin-top:12px">${searchHTML(UI.wq)}</div>
   <div id="wpages" ${q?'style="display:none"':''}>
   <button class="btn big" style="width:100%;margin:16px 0" data-act="openImport">➕ Neue Seite hinzufügen</button>
@@ -1288,10 +1341,13 @@ function viewWords(){
 /* ----- Einstellungen ----- */
 function viewSettings(){
   const st=DB.settings;
-  const enV=VOICES.filter(v=>vlang(v).startsWith('en')), deV=VOICES.filter(v=>vlang(v).startsWith('de'));
+  const enV=VOICES.filter(v=>vlang(v).startsWith(tl())), deV=VOICES.filter(v=>vlang(v).startsWith('de'));
   const opt=(list,sel,auto)=>`<option value="">${auto}</option>`+list.map(v=>`<option value="${esc(v.voiceURI)}" ${sel===v.voiceURI?'selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
   const sw=(k,t,sub)=>`<div class="toggle" data-act="toggle" data-k="${k}"><div><b>${t}</b>${sub?`<div class="small muted">${sub}</div>`:''}</div><div class="sw ${st[k]?'on':''}"></div></div>`;
   return `<div class="hero"><div class="owl">⚙️</div><div class="bubble">Hier kannst du alles einstellen.</div></div>
+  <div class="panel"><h3>🌍 Sprache der Vokabeln</h3><div class="seg">
+    ${[['en','🇬🇧 Englisch'],['es','🇪🇸 Spanisch']].map(([v,t])=>`<button data-act="setLangOpt" data-v="${v}" class="${tl()===v?'on':''}">${t}</button>`).join('')}
+  </div><p class="small muted" style="margin:10px 0 0">Gilt für dieses Gerät. Mit Sync (gleicher Bereich) übernehmen es deine anderen Geräte automatisch.</p></div>
   <div class="panel"><h3>Aussehen der Töpfe</h3><div class="seg">
     ${[['mix','🎲 Bunt gemischt'],['jar','🫙 Gläser'],['pot','🍲 Töpfe'],['bin','🗑️ Mülltonnen']].map(([v,t])=>`<button data-act="setOpt" data-k="theme" data-v="${v}" class="${st.theme===v?'on':''}">${t}</button>`).join('')}
   </div></div>
@@ -1303,11 +1359,11 @@ function viewSettings(){
   <div class="panel"><h3>Ton & Sprache</h3>
     ${sw('sound','Geräusche','Kleine Töne bei richtig und falsch')}
     ${sw('speakQ','Frage automatisch vorlesen','Die Karte wird beim Erscheinen gesprochen')}
-    ${sw('speakA','Antwort nach dem Prüfen vorlesen','Das englische Wort wird noch einmal gesprochen')}
+    ${sw('speakA','Antwort nach dem Prüfen vorlesen','Das '+tlAdj()+' Wort wird noch einmal gesprochen')}
     <label class="field" style="margin-top:12px"><span>Sprechtempo</span><input type="range" min="0.5" max="1.1" step="0.05" value="${st.rate}" data-range="rate"></label>
-    <label class="field"><span>Englische Stimme</span><select data-sel="enVoice">${opt(enV,st.enVoice,'Automatisch (beste britische Stimme)')}</select></label>
+    <label class="field"><span>${isEs()?'Spanische':'Englische'} Stimme</span><select data-sel="${isEs()?'esVoice':'enVoice'}">${opt(enV,isEs()?st.esVoice:st.enVoice,isEs()?'Automatisch (beste Stimme aus Spanien)':'Automatisch (beste britische Stimme)')}</select></label>
     <label class="field"><span>Deutsche Stimme</span><select data-sel="deVoice">${opt(deV,st.deVoice,'Automatisch')}</select></label>
-    <div class="seg"><button data-act="testVoice" data-l="en">🇬🇧 Testen</button><button data-act="testVoice" data-l="de">🇩🇪 Testen</button></div>
+    <div class="seg"><button data-act="testVoice" data-l="en">${tlFlag()} Testen</button><button data-act="testVoice" data-l="de">🇩🇪 Testen</button></div>
     ${!TTS_OK?'<p class="small" style="color:var(--bad-d)">Dieses Gerät/dieser Browser kann nicht vorlesen.</p>':''}
   </div>
   ${exSettingsHTML(sw)}
@@ -1364,7 +1420,7 @@ function curItem(){ return S.queue[S.i]; }
 function audioRow(w, langs){
   const b=(k,t,cls='')=>`<button class="btn ghost ${cls}" data-act="say" data-k="${k}">${t}</button>`;
   const out=[];
-  if(langs.includes('en')){ out.push(b('en','🇬🇧 Englisch'), b('slow','🐢 Langsam'), b('spell','🔤 Buchstabieren')); if(exOf(w)) out.push(b('ex','💬 Im Satz')); }
+  if(langs.includes('en')){ out.push(b('en',tlFlag()+' '+tlName()), b('slow','🐢 Langsam'), b('spell','🔤 Buchstabieren')); if(exOf(w)) out.push(b('ex','💬 Im Satz')); }
   if(langs.includes('de')) out.push(b('de','🇩🇪 Deutsch'));
   return `<div class="audio">${out.join('')}</div>`;
 }
@@ -1431,7 +1487,7 @@ function hintControlsHTML(it, dir){
 function renderAnswerArea(extra){
   const it=curItem(), dir=DIRS[it.d]; const box=$('#ans'); if(!box) return;
   if(extra!==undefined) S.extra=extra; extra=S.extra;
-  const ml = dir.to==='en' ? 'englische' : 'deutsche';
+  const ml = dir.to==='en' ? tlAdj() : 'deutsche';
   const shown=hintShown(), pat=`<div class="pattern" id="hintpat" aria-live="polite">${shown>0?esc(hintPattern(it.w,dir.to,shown)):''}</div>`;
   let h='';
   if(S.mode==='speak'){
@@ -1442,6 +1498,7 @@ function renderAnswerArea(extra){
   }else if(S.mode==='write'){
     h=`${pat}
        <form class="wform" id="wform" autocomplete="off"><input id="winp" type="text" inputmode="text" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="${S.tries?'Nochmal versuchen …':LANGNAME[dir.to]+' schreiben'}" aria-label="Antwort"><button class="btn good" type="submit">Prüfen</button></form>
+       ${isEs()&&dir.to==='en'?`<div class="accents">${['ñ','á','é','í','ó','ú','ü','¿','¡'].map(c=>`<button type="button" data-act="ins" data-ch="${c}" aria-label="${c} einfügen">${c}</button>`).join('')}</div>`:''}
        <div class="heard" id="heard">${esc(extra||'')}</div>
        ${hintControlsHTML(it,dir)}`;
   }else{
@@ -1485,7 +1542,7 @@ function startListening(){
   const it=curItem(), dir=DIRS[it.d];
   let finalList=[], heard='', err='', timer=null, early=null;
   try{
-    rec=new SR(); rec.lang = dir.to==='en' ? 'en-GB' : 'de-DE';
+    rec=new SR(); rec.lang = ttsLoc(dir.to);
     rec.interimResults=true; rec.maxAlternatives=5; rec.continuous=false;
   }catch(e){ rec=null; toast('Mikrofon konnte nicht gestartet werden.'); return; }
   const r=rec;
@@ -1725,7 +1782,7 @@ async function scanFiles(fileList){
     for(let i=0;i<files.length;i++){
       setScanStatus(files.length>1 ? `Foto ${i+1} von ${files.length} wird gelesen` : 'Foto wird gelesen');
       const img=await prepareImage(files[i]); s.thumbs.push(img.thumb);
-      texts.push(await callClaude([{type:'image',source:{type:'base64',media_type:'image/jpeg',data:img.b64}},{type:'text',text:AI_PROMPT}],4000));
+      texts.push(await callClaude([{type:'image',source:{type:'base64',media_type:'image/jpeg',data:img.b64}},{type:'text',text:aiPrompt()}],4000));
     }
   }catch(e){ err=e; }
   s.busy=false;
@@ -1736,7 +1793,7 @@ async function scanFiles(fileList){
     doParse();
   }else renderImport();
 }
-const EX_PROMPT = `Du schreibst Beispielsätze für das Vokabelheft von Kindern (5. Klasse, Englisch als erste Fremdsprache, Niveau A1).
+const EX_PROMPT_EN = `Du schreibst Beispielsätze für das Vokabelheft von Kindern (5. Klasse, Englisch als erste Fremdsprache, Niveau A1).
 Zu jeder Vokabel (Zeile: Nummer | englisch | deutsch) schreibst du EINEN ganz einfachen englischen Satz, in dem die englische Vokabel vorkommt.
 Regeln:
 - höchstens 8 Wörter, einfaches Englisch (Gegenwart, „I like …“, „This is …“, „I can …“), nur sehr bekannte Wörter
@@ -1745,8 +1802,23 @@ Regeln:
 - ist die Vokabel schon ein Satz oder Ausdruck (z. B. „How old are you?“), baue einen kurzen Satz darum (z. B. „Hi! How old are you?“)
 - kindgerecht, alltäglich, britisches Englisch
 Antworte NUR mit einem JSON-Objekt, die Nummer als Schlüssel und der Satz als Wert, zum Beispiel {"1":"I like my cat.","2":"The sun is hot."}. Kein weiterer Text.`;
+const EX_PROMPT_ES = `Du schreibst Beispielsätze für das Vokabelheft eines Kindes (12 Jahre, Spanisch als Fremdsprache, Niveau A1).
+Zu jeder Vokabel (Zeile: Nummer | spanisch | deutsch) schreibst du EINEN ganz einfachen spanischen Satz, in dem die spanische Vokabel vorkommt.
+Regeln:
+- höchstens 8 Wörter, einfaches Spanisch (Präsens, „Me gusta …“, „Tengo …“, „Es …“, „Hay …“), nur sehr bekannte Wörter
+- die Vokabel muss im Satz stehen (Verben dürfen passend konjugiert sein, Nomen mit Artikel), damit man sie im Zusammenhang hört; der Satz soll die Bedeutung erkennen lassen
+- Wörter in Klammern sowie „algo“, „alguien“ und „etw.“ passend einbauen; bei Wortgruppen wie „al lado de“ die ganze Gruppe im Satz verwenden
+- ist die Vokabel schon ein Satz oder Ausdruck (z. B. „¡Por fin!“), baue einen kurzen Satz darum
+- kindgerecht, alltäglich, Spanisch aus Spanien, mit allen Akzenten sowie ¿ und ¡
+Antworte NUR mit einem JSON-Objekt, die Nummer als Schlüssel und der Satz als Wert, zum Beispiel {"1":"Me gusta mi perro.","2":"La casa es grande."}. Kein weiterer Text.`;
+const exPrompt = () => isEs() ? EX_PROMPT_ES : EX_PROMPT_EN;
 function exValid(sent, w){
   if(!sent || sent.length<3 || sent.length>90) return false;
+  if(isEs()){
+    const core=normBase(stripParens(enDisp(w))).replace(ART_ES,'').split(/\s+/)[0]||'';
+    if(core.length<4 || /(ar|er|ir|se)$/.test(core)) return true;      // Verben/kurze Wörter: Form darf abweichen
+    return normBase(sent).includes(core.slice(0,4));
+  }
   const core=stripParens(enDisp(w)).toLowerCase().replace(/^(the|a|an|to)\s+/,'').replace(/[^a-z' ]/g,' ').trim().split(/\s+/)[0]||'';
   return core.length<3 || sent.toLowerCase().includes(core.slice(0,Math.min(4,core.length)));
 }
@@ -1756,7 +1828,7 @@ async function genExamples(words, o={}){
   let done=0, failed=0;
   for(let i=0;i<todo.length;i+=20){
     const batch=todo.slice(i,i+20);
-    const txt=await callClaude([{type:'text',text:EX_PROMPT+'\n\n'+batch.map((w,k)=>`${k+1} | ${enDisp(w)} | ${w.de}`).join('\n')}],2000);
+    const txt=await callClaude([{type:'text',text:exPrompt()+'\n\n'+batch.map((w,k)=>`${k+1} | ${enDisp(w)} | ${w.de}`).join('\n')}],2000);
     let j={}; try{ const m=String(txt).match(/\{[\s\S]*\}/); j=JSON.parse(m?m[0]:'{}'); }catch(e){}
     batch.forEach((w,k)=>{
       let sent=j[String(k+1)]; sent=typeof sent==='string' ? sent.replace(/^["“„']+|["”“']+$/g,'').replace(/\s+/g,' ').trim() : '';
@@ -1853,14 +1925,14 @@ function renderImport(){
     <div class="panel"><h3>Oder von Hand ohne Foto-Scan</h3>
       <ol class="steps"><li>Foto von der Vokabelseite machen.</li>
       <li>Foto in <b>Claude</b> (oder ChatGPT / Gemini) hochladen und diesen Auftrag dazuschreiben:
-        <div class="prompt" id="aiPrompt">${esc(AI_PROMPT)}</div>
+        <div class="prompt" id="aiPrompt">${esc(aiPrompt())}</div>
         <button class="btn sm ghost" data-act="copyPrompt">📋 Auftrag kopieren</button></li>
       <li>Die Antwort hier unten einfügen und auf „Prüfen“ tippen.</li></ol></div>
     <div class="panel">
       <div class="two"><label class="field"><span>Seite</span><input id="impPage" type="number" inputmode="numeric" placeholder="190" value="${esc(s.page)}"></label>
-      <label class="field"><span>Überschrift (optional)</span><input id="impTitle" type="text" placeholder="Nice to meet you!" value="${esc(s.title)}"></label></div>
-      <label class="field"><span>Vokabeln (eine pro Zeile: englisch [Lautschrift] | deutsch)</span>
-      <textarea id="impText" placeholder="nice [naɪs] | nett, schön&#10;meet [miːt] | kennenlernen; treffen" autocapitalize="none" autocorrect="off" spellcheck="false">${esc(s.text)}</textarea></label>
+      <label class="field"><span>Überschrift (optional)</span><input id="impTitle" type="text" placeholder="${isEs()?'¡Hola!':'Nice to meet you!'}" value="${esc(s.title)}"></label></div>
+      <label class="field"><span>Vokabeln (eine pro Zeile: ${isEs()?'spanisch | deutsch':'englisch [Lautschrift] | deutsch'})</span>
+      <textarea id="impText" placeholder="${isEs()?'la casa | das Haus&#10;el perro | der Hund':'nice [naɪs] | nett, schön&#10;meet [miːt] | kennenlernen; treffen'}" autocapitalize="none" autocorrect="off" spellcheck="false">${esc(s.text)}</textarea></label>
       <div class="seg"><button data-act="pasteClip">📥 Aus Zwischenablage</button><button class="on" data-act="parseImport">🔍 Prüfen</button></div>
     </div>
     ${prev}</div>`;
@@ -1875,7 +1947,7 @@ function doParse(){
   parsed.pages=consolidatePages(parsed.pages);
   parsed.pages.forEach(pg=>{ if(!pg.page && s.page) pg.page=+s.page; if(!pg.title && s.title) pg.title=s.title; });
   s.parsed=parsed;
-  if(!parsed.pages.length) toast('Ich habe keine Vokabeln erkannt. Format: englisch | deutsch');
+  if(!parsed.pages.length) toast('Ich habe keine Vokabeln erkannt. Format: '+(isEs()?'spanisch':'englisch')+' | deutsch');
   renderImport();
   if(parsed.pages.length) setTimeout(()=>{ const el=$('.panel h3'); const prevEl=$$('.panel').pop(); if(prevEl) prevEl.scrollIntoView({behavior:'smooth',block:'start'}); },50);
 }
@@ -1919,11 +1991,11 @@ function wordForm(w, ctx){
   wfCtx=ctx||'page';
   w=w||{en:'',ipa:'',de:'',deOk:[]};
   showSheet(`<h3>${w.id?'Vokabel bearbeiten':'Neue Vokabel'}</h3>
-    <label class="field"><span>Englisch</span><input id="wfEn" type="text" value="${esc(w.en)}" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+    <label class="field"><span>${tlName()}</span><input id="wfEn" type="text" value="${esc(w.en)}" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
     <label class="field"><span>Lautschrift (optional)</span><input id="wfIpa" type="text" value="${esc(w.ipa)}" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
     <label class="field"><span>Deutsch</span><input id="wfDe" type="text" value="${esc(w.de)}" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
     <label class="field"><span>Weitere richtige deutsche Antworten (mit ; trennen, optional)</span><input id="wfOk" type="text" value="${esc((w.deOk||[]).join('; '))}" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-    <label class="field"><span>Beispielsatz (englisch, ganz einfach, optional)</span><input id="wfEx" type="text" value="${esc(w.ex||'')}" placeholder="${esc(exOf(w)||'z. B. I like my cat.')}" autocapitalize="sentences" autocorrect="off" spellcheck="false"></label>
+    <label class="field"><span>Beispielsatz (${isEs()?'spanisch':'englisch'}, ganz einfach, optional)</span><input id="wfEx" type="text" value="${esc(w.ex||'')}" placeholder="${esc(exOf(w)||(isEs()?'z. B. Me gusta mi gato.':'z. B. I like my cat.'))}" autocapitalize="sentences" autocorrect="off" spellcheck="false"></label>
     <div class="seg" style="margin:-4px 0 10px"><button data-act="sayExForm">🔊 Anhören</button>${getKey()?'<button data-act="genExForm">🪄 Erzeugen</button>':''}</div>
     <p class="small muted" style="margin:-4px 0 10px">Tipp: Mehrzahl-Hinweise („fish, pl fish“) und Klammern („listen (to)“) versteht die App – bei Klammern gilt beides als richtig.</p>
     <div class="btns">${w.id&&wfCtx!=='quiz'?'<button class="btn bad" data-act="delWord" data-id="'+esc(w.id)+'">Löschen</button>':''}<button class="btn ghost" data-act="closeSheet">Abbrechen</button><button class="btn good" data-act="saveWord" data-id="${esc(w.id||'')}">Speichern</button></div>`);
@@ -1942,7 +2014,7 @@ const A={
   potSheet:t=>potSheet(t.dataset.d, t.closest('.pot').dataset.k),
   closeSheet:()=>closeSheet(),
   toggle:t=>{ const k=t.dataset.k; DB.settings[k]=!DB.settings[k]; save(); render(); },
-  testVoice:t=>{ unlockAudio(); say(t.dataset.l==='en'?'Hello! Nice to meet you!':'Hallo! Schön, dich zu sehen!', t.dataset.l); },
+  testVoice:t=>{ unlockAudio(); say(t.dataset.l==='en'?(isEs()?'¡Hola! Mucho gusto.':'Hello! Nice to meet you!'):'Hallo! Schön, dich zu sehen!', t.dataset.l); },
   resetProgress:async()=>{ if(await askConfirm('Wirklich den ganzen Lernstand zurücksetzen?','Ja, zurücksetzen',true)){ DB.prog={}; DB.stats={days:[],right:0,wrong:0,sessions:0,today:{d:'',n:0}}; DB.pages.forEach(p=>p.words.forEach(w=>stampIn(DB,'l:'+w.id))); stampIn(DB,'sr'); save(); toast('Lernstand zurückgesetzt'); render(); } },
   say:t=>{ unlockAudio(); const it=S&&curItem(); if(it) sayWord(it.w,t.dataset.k); },
   mic:()=>startListening(),
@@ -1957,10 +2029,17 @@ const A={
     renderAnswerArea();
     const inp=$('#winp'); if(inp && typed) inp.value=typed;
   },
+  ins:t=>{ const i=$('#winp'); if(!i) return; const c=t.dataset.ch, a=i.selectionStart ?? i.value.length, b=i.selectionEnd ?? a; i.value=i.value.slice(0,a)+c+i.value.slice(b); const p=a+c.length; try{ i.setSelectionRange(p,p); }catch(e){} i.focus(); },
+  setLangOpt:async t=>{
+    const l=t.dataset.v; if(l===tl()) return;
+    const name=l==='es'?'Spanisch':'Englisch';
+    if(DB.pages.length && !untouchedSeed() && !await askConfirm(`Alle Vokabeln auf diesem Gerät gelten dann als ${name}-Vokabeln (Aussprache, Mikrofon, Prüfung). Nur umstellen, wenn dieses Gerät ${name} lernt.`,'Umstellen',true)) return;
+    setLang(l); toast('Sprache: '+name); render();
+  },
   sayExForm:()=>{ const v=(($('#wfEx')||{}).value||'').trim(); if(!v){ toast('Hier steht noch kein Satz.'); return; } unlockAudio(); say(v,'en',DB.settings.rate); },
   genExForm:async()=>{
     const en=(($('#wfEn')||{}).value||'').trim(), de=(($('#wfDe')||{}).value||'').trim();
-    if(!en||!de){ toast('Bitte erst Englisch und Deutsch ausfüllen.'); return; }
+    if(!en||!de){ toast('Bitte erst '+tlName()+' und Deutsch ausfüllen.'); return; }
     if(!getKey()){ toast('Dafür muss ein Elternteil den Schlüssel eintragen (Einstellungen).'); return; }
     toast('💬 Satz wird erstellt …');
     const tmp={en,de};
@@ -1986,11 +2065,16 @@ const A={
   syncOff:async()=>{ if(await askConfirm('Verbindung trennen? Die Daten bleiben auf diesem Gerät und auf dem Server erhalten.','Trennen',true)){ clearTimeout(SYNC.timer); SYNC.cfg=null; SYNC.last=0; syncSaveCfg(); UI.syErr=''; render(); } },
   syncConnect:async()=>{
     let url=($('#syUrl').value||'').trim().replace(/\/+$/,''), tok=($('#syTok').value||'').trim(), prof=($('#syProf').value||'').trim().toLowerCase().slice(0,30)||'edda';
+    const space=(($('#sySpace')||{}).value||'').trim().toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,32);
     if(!url||!tok){ UI.syErr='Bitte Adresse und Passwort eintragen.'; syncStatusUpdate(); return; }
     if(!/^https?:\/\//i.test(url)) url='https://'+url;
     if(location.protocol==='https:' && /^http:/i.test(url)){ UI.syErr='Die Adresse muss mit https:// beginnen.'; syncStatusUpdate(); return; }
+    if(space){   // ein alter Server würde „Bereich“ ignorieren und alles in den gemeinsamen Bestand schreiben – das verhindern
+      try{ const h=await fetch(url+'/api/health',{cache:'no-store'}); const j=await h.json(); if(!j||!j.spaces){ UI.syErr='⚠ Dieser Server kennt noch keine „Bereiche“. Bitte zuerst die neue server.js auf die Synology laden (siehe Anleitung).'; syncStatusUpdate(); return; } }
+      catch(e){ UI.syErr='⚠ Server nicht erreichbar.'; syncStatusUpdate(); return; }
+    }
     UI.syErr='⏳ Verbinde …'; syncStatusUpdate();
-    SYNC.cfg={url,token:tok,profile:prof,last:0}; SYNC.last=0; SYNC.state='idle';
+    SYNC.cfg={url,token:tok,profile:prof,space,last:0}; SYNC.last=0; SYNC.state='idle';
     const r=await syncNow(true);
     if(r.ok){ UI.syErr=''; syncSaveCfg(); render(); }
     else{ SYNC.cfg=null; syncSaveCfg(); UI.syErr='⚠ '+r.err; syncStatusUpdate(); }
@@ -2002,7 +2086,7 @@ const A={
   home:()=>{ S=null; go('learn'); },
   home2:()=>{ importState=null; UI.screen=null; render(); window.scrollTo(0,0); },
   openImport:()=>openImport(),
-  copyPrompt:async t=>{ try{ await navigator.clipboard.writeText(AI_PROMPT); toast('Auftrag kopiert ✔'); }catch(e){ const r=document.createRange(); r.selectNodeContents($('#aiPrompt')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); toast('Text ist markiert – jetzt kopieren'); } },
+  copyPrompt:async t=>{ try{ await navigator.clipboard.writeText(aiPrompt()); toast('Auftrag kopiert ✔'); }catch(e){ const r=document.createRange(); r.selectNodeContents($('#aiPrompt')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); toast('Text ist markiert – jetzt kopieren'); } },
   pasteClip:async()=>{ try{ const tx=await navigator.clipboard.readText(); $('#impText').value=tx; toast('Eingefügt'); }catch(e){ toast('Bitte lange auf das Textfeld tippen und „Einfügen“ wählen.'); } },
   parseImport:()=>doParse(),
   scanCam:()=>{ const i=$('#scanCam'); if(i) i.click(); },
@@ -2030,7 +2114,7 @@ const A={
   saveWord:t=>{
     const found=t.dataset.id ? findWord(t.dataset.id) : null;
     const p=found ? found.p : getPage(editPageId), en=$('#wfEn').value.trim(), de=$('#wfDe').value.trim();
-    if(!en||!de){ toast('Englisch und Deutsch ausfüllen.'); return; }
+    if(!en||!de){ toast(tlName()+' und Deutsch ausfüllen.'); return; }
     const ipa=$('#wfIpa').value.trim().replace(/^\[|\]$/g,''), ok=$('#wfOk').value.split(';').map(s=>s.trim()).filter(Boolean), ex=(($('#wfEx')||{}).value||'').trim();
     let w=found && found.w;
     if(w){ w.en=en; w.ipa=ipa; w.de=de; ok.length?w.deOk=ok:delete w.deOk; ex?w.ex=ex:delete w.ex; }
@@ -2091,7 +2175,7 @@ const syncClone = o => o==null ? o : JSON.parse(JSON.stringify(o));
 const syncCanon = o => JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,x)=>(a[x]=v[x],a),{}):v);
 function syncMerge(L,R){
   const lt=L.ts||{}, rt=R.ts||{}, T=(m,k)=>m[k]||0;
-  const out={pages:[],prog:{},ts:{},stats:null};
+  const out={pages:[],prog:{},ts:{},stats:null,lang:undefined};
   const setT=(k,v)=>{ if(v>0) out.ts[k]=v; };
   const idx=pages=>{ const m={}; (pages||[]).forEach(p=>(p.words||[]).forEach(w=>{ m[w.id]={w,pid:p.id}; })); return m; };
   // Vokabeln
@@ -2140,22 +2224,28 @@ function syncMerge(L,R){
       today: a0.d>b0.d ? syncClone(a0) : b0.d>a0.d ? syncClone(b0) : {d:a0.d,n:Math.max(a0.n||0,b0.n||0)}};
   }
   setT('sr',Math.max(sra,srb));
+  // Sprache der Vokabeln (gilt für den ganzen Bereich); der neuere Stempel gewinnt
+  const lga=T(lt,'cfg:lang'), lgb=T(rt,'cfg:lang');
+  out.lang = lgb>lga ? (R.lang||L.lang) : lga>lgb ? (L.lang||R.lang) : (R.lang||L.lang);
+  setT('cfg:lang',Math.max(lga,lgb));
   return out;
 }
 function syncRemoteView(doc,profile){
   const d=doc||{}, pf=(d.profiles&&d.profiles[profile])||{};
-  return {pages:d.pages||[], ts:{...(d.ts||{}),...(pf.ts||{})}, prog:pf.prog||{}, stats:pf.stats||null};
+  return {pages:d.pages||[], ts:{...(d.ts||{}),...(pf.ts||{})}, prog:pf.prog||{}, stats:pf.stats||null, lang:d.lang};
 }
 function syncBuildDoc(m,profile,remoteDoc){
   const shared={}, prof={};
   Object.keys(m.ts).forEach(k=>{ (k[0]==='l'||k==='sr' ? prof : shared)[k]=m.ts[k]; });
   const doc={v:1, pages:m.pages, ts:shared, profiles:{...((remoteDoc&&remoteDoc.profiles)||{})}};
+  if(m.lang) doc.lang=m.lang;
   doc.profiles[profile]={prog:m.prog, ts:prof, stats:m.stats};
   return doc;
 }
 function syncApply(m){
   SYNC.applying=true;
   DB.pages=m.pages; DB.prog=m.prog; DB.ts=m.ts;
+  if(m.lang && m.lang!==tl()){ DB.settings.lang=m.lang; applyLang(); }
   DB.stats=Object.assign({days:[],right:0,wrong:0,sessions:0,today:{d:'',n:0}},m.stats||{});
   const ids=new Set(DB.pages.map(p=>p.id)); DB.settings.selected=(DB.settings.selected||[]).filter(i=>ids.has(i));
   save(); SYNC.applying=false;
@@ -2173,7 +2263,7 @@ async function syncReq(method,rev,doc){
   try{
     const headers={'Authorization':'Bearer '+c.token};
     if(method==='PUT'){ headers['Content-Type']='application/json'; headers['If-Match']=String(rev); }
-    const r=await fetch(c.url+'/api/doc',{method,headers,body:method==='PUT'?JSON.stringify(doc):undefined,signal:ctl.signal,cache:'no-store'});
+    const r=await fetch(c.url+'/api/doc'+(c.space?'?space='+encodeURIComponent(c.space):''),{method,headers,body:method==='PUT'?JSON.stringify(doc):undefined,signal:ctl.signal,cache:'no-store'});
     let j=null; try{ j=await r.json(); }catch(e){}
     return {status:r.status, json:j};
   }catch(e){
@@ -2194,7 +2284,10 @@ async function syncNow(manual){
     if(get.status!==200||!get.json) throw new Error('Das ist nicht der Sync-Dienst (Antwort '+get.status+').');
     let remote={rev:get.json.rev, doc:get.json.doc}, done=false;
     for(let i=0;i<5 && !done;i++){
-      const m=syncMerge({pages:DB.pages,prog:DB.prog,ts:DB.ts||{},stats:DB.stats}, syncRemoteView(remote.doc,c.profile));
+      const rv=syncRemoteView(remote.doc,c.profile);
+      // Hat ein anderes Gerät die Sprache neuer gesetzt, zuerst umstellen (und die Beispielseite entfernen), dann abgleichen
+      if(rv.lang && rv.lang!==tl() && ((rv.ts||{})['cfg:lang']||0) > ((DB.ts||{})['cfg:lang']||0)){ SYNC.applying=true; setLang(rv.lang,{noStamp:true}); SYNC.applying=false; }
+      const m=syncMerge({pages:DB.pages,prog:DB.prog,ts:DB.ts||{},stats:DB.stats,lang:DB.settings.lang}, rv);
       const doc=syncBuildDoc(m,c.profile,remote.doc);
       syncApply(m);
       if(syncCanon(doc)===syncCanon(remote.doc||{})){ done=true; break; }
@@ -2237,7 +2330,7 @@ function syncStatusUpdate(){
 function syncPanelHTML(){
   const c=SYNC.cfg, st=DB.settings;
   if(c) return `<div class="panel"><h3>🔄 Synchronisieren</h3>
-    <p class="small" style="margin:0 0 6px">Verbunden mit <b>${esc(c.url)}</b><br>Profil: <b>${esc(c.profile)}</b> (Vokabeln gemeinsam, Lernstand pro Profil)</p>
+    <p class="small" style="margin:0 0 6px">Verbunden mit <b>${esc(c.url)}</b><br>Profil: <b>${esc(c.profile)}</b>${c.space?` · Bereich: <b>${esc(c.space)}</b>`:''} (Vokabeln gemeinsam im Bereich, Lernstand pro Profil)</p>
     <p class="small" id="syncState" style="margin:0 0 10px;font-weight:800">${esc(syncStateText())}</p>
     <div class="btns"><button class="btn" data-act="syncNow">Jetzt abgleichen</button><button class="btn ghost" data-act="syncOff">Trennen</button></div></div>`;
   return `<div class="panel"><h3>🔄 Synchronisieren</h3>
@@ -2245,6 +2338,7 @@ function syncPanelHTML(){
     <label class="field"><span>Server-Adresse</span><input id="syUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://vokabel.deinedomain.de"></label>
     <label class="field"><span>Passwort</span><input id="syTok" type="password" autocomplete="off"></label>
     <label class="field"><span>Profil (wer übt?)</span><input id="syProf" type="text" autocomplete="off" value="${esc(st.name||'Edda')}"></label>
+    <label class="field"><span>Bereich (optional – für getrennte Vokabeln, z. B. andere Sprache oder anderes Kind)</span><input id="sySpace" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="leer lassen = gemeinsamer Bestand" value="${isEs()?'spanisch':''}"></label>
     <button class="btn" data-act="syncConnect">Verbinden</button>
     <p class="small" id="syncState" style="margin:10px 0 0;font-weight:800">${esc(UI.syErr||'')}</p></div>`;
 }
@@ -2264,11 +2358,12 @@ setTimeout(()=>{ try{
   const miss=DB.pages.flatMap(p=>p.words).filter(w=>!exOf(w));
   if(miss.length) runGenEx(miss,true);
 }catch(e){} }, SYNC.cfg ? 7000 : 3500);
+document.addEventListener('pointerdown',e=>{ if(e.target.closest && e.target.closest('.accents')) e.preventDefault(); });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && SYNC.cfg && Date.now()-SYNC.lastTry>60000) syncNow(false); });
 window.addEventListener('online',()=>scheduleSync(1000));
 
 // Für Tests
-window.__app={numWords,hintPattern,hintInfo,exOf,exKey,genExamples,runGenEx,sayAnswerAudio,save,mergePage,syncMerge,syncRemoteView,syncBuildDoc,syncCanon,syncNow,get SYNC(){return SYNC},stampIn,splitPl,parenVariants,speakText,pageGroups,wordStatus,findWord,enDisp,nextLevel,matchSpoken,matchTyped,answersFor,parseVocabText,potSVG,reward,cheer,startFromPot,praiseText,get DB(){return DB},get S(){return S},get FX(){return FX}};
+window.__app={setLang,tl,untouchedSeed,normBase,numWords,hintPattern,hintInfo,exOf,exKey,genExamples,runGenEx,sayAnswerAudio,save,mergePage,syncMerge,syncRemoteView,syncBuildDoc,syncCanon,syncNow,get SYNC(){return SYNC},stampIn,splitPl,parenVariants,speakText,pageGroups,wordStatus,findWord,enDisp,nextLevel,matchSpoken,matchTyped,answersFor,parseVocabText,potSVG,reward,cheer,startFromPot,praiseText,get DB(){return DB},get S(){return S},get FX(){return FX}};
 </script>
 </body>
 </html>

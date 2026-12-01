@@ -66,6 +66,7 @@ Weil die Synology nicht aus dem Internet erreichbar sein soll, bestätigt Let's 
 **Einstellungen → Synchronisieren** → Server-Adresse (mit `https://`), Passwort aus der `docker-compose.yml` und das Profil (z. B. `edda`) eintragen → **Verbinden**.
 
 - **Vokabeln sind für alle Profile gemeinsam**, der **Lernstand pro Profil**. Edda und deine Frau können also dieselben Seiten nutzen, jede mit eigenem Stand.
+- **Bereich (optional):** Für getrennte Vokabeln (z. B. Oskars Spanisch) im Feld „Bereich“ einen Namen eintragen, etwa `spanisch`. Leer = gemeinsamer Bestand. Das braucht die aktuelle `server.js` (File Station → `docker/vokabel-sync/server.js` überschreiben, Container `vokabel-sync` neu starten). Je Bereich entsteht eine eigene Datei im `data`-Ordner (`data-spanisch.json`); die Tagessicherungen im Unterordner `backup` laufen automatisch mit.
 - Auf jedem weiteren Gerät genauso verbinden (gleiches Profil = gleicher Lernstand).
 - Der erste Abgleich führt vorhandene Daten zusammen, nichts geht verloren.
 - Abgeglichen wird beim Öffnen der App, nach jeder Übungsrunde und kurz nach Änderungen. Oben auf der Startseite zeigt ein ☁️-Symbol den Stand.

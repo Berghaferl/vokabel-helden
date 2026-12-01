@@ -1,6 +1,8 @@
 'use strict';
 /* Vokabel-Helden Sync-Dienst
  * Speichert den gemeinsamen Datenstand als eine JSON-Datei (mit Versionsnummer).
+ * Optional mit "Bereichen" (?space=name): jeder Bereich hat seine eigene Datei (data-<name>.json) und seine eigene
+ * Versionsnummer. Ohne Angabe gilt wie bisher data.json.
  * Das Zusammenführen der Stände macht die App; der Server prüft nur Passwort und Version
  * ("If-Match"), damit sich zwei Geräte nicht gegenseitig überschreiben.
  * Keine Abhängigkeiten, nur Node.js (ab Version 18).
@@ -19,11 +21,25 @@ const KEEP_BACKUPS = 30;
 
 if (TOKEN.length < 8) { console.error('TOKEN fehlt oder ist zu kurz (mindestens 8 Zeichen).'); process.exit(1); }
 fs.mkdirSync(path.join(DATA, 'backup'), { recursive: true });
-const FILE = path.join(DATA, 'data.json');
 
-let state = { rev: 0, doc: null };
-try { state = JSON.parse(fs.readFileSync(FILE, 'utf8')); }
-catch (e) { if (e.code !== 'ENOENT') { console.error('data.json ist nicht lesbar – ich überschreibe nichts:', e.message); process.exit(1); } }
+// Zustand je Bereich ('' = Standard, wie bisher data.json)
+const SPACES = new Map();
+const fileFor = sp => path.join(DATA, sp ? 'data-' + sp + '.json' : 'data.json');
+function loadSpace(sp) {
+  if (SPACES.has(sp)) return SPACES.get(sp);
+  let st = { rev: 0, doc: null };
+  try { st = JSON.parse(fs.readFileSync(fileFor(sp), 'utf8')); }
+  catch (e) { if (e.code !== 'ENOENT') throw Object.assign(new Error('Datei nicht lesbar'), { unreadable: true }); }
+  SPACES.set(sp, st);
+  return st;
+}
+try { loadSpace(''); }
+catch (e) { console.error('data.json ist nicht lesbar – ich überschreibe nichts.'); process.exit(1); }
+function spaceOf(url) {
+  const raw = String(url.searchParams.get('space') || '').toLowerCase();
+  if (!raw) return '';
+  return /^[a-z0-9_-]{1,32}$/.test(raw) ? raw : null;
+}
 
 const tokenBuf = crypto.createHash('sha256').update(TOKEN).digest();
 function authOk(req) {
@@ -64,22 +80,26 @@ function readBody(req) {
 }
 
 // Tagessicherung: vor dem ersten Schreiben des Tages wird der alte Stand kopiert
-function dailyBackup() {
+function dailyBackup(sp) {
   try {
+    const FILE = fileFor(sp);
     if (!fs.existsSync(FILE)) return;
     const day = new Date().toISOString().slice(0, 10);
-    const target = path.join(DATA, 'backup', 'data-' + day + '.json');
+    const prefix = sp ? 'data-' + sp + '-' : 'data-';
+    const target = path.join(DATA, 'backup', prefix + day + '.json');
     if (!fs.existsSync(target)) fs.copyFileSync(FILE, target);
-    const all = fs.readdirSync(path.join(DATA, 'backup')).filter(f => /^data-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+    const re = new RegExp('^' + prefix + '\\d{4}-\\d{2}-\\d{2}\\.json$');
+    const all = fs.readdirSync(path.join(DATA, 'backup')).filter(f => re.test(f)).sort();
     all.slice(0, Math.max(0, all.length - KEEP_BACKUPS)).forEach(f => fs.unlinkSync(path.join(DATA, 'backup', f)));
   } catch (e) { console.error('Backup-Fehler:', e.message); }
 }
-function writeState(next) {
-  dailyBackup();
+function writeState(sp, next) {
+  dailyBackup(sp);
+  const FILE = fileFor(sp);
   const tmp = FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(next));
   fs.renameSync(tmp, FILE);
-  state = next;
+  SPACES.set(sp, next);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -87,12 +107,17 @@ const server = http.createServer(async (req, res) => {
     cors(req, res);
     const url = new URL(req.url, 'http://x');
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-    if (url.pathname === '/api/health' && req.method === 'GET') return send(res, 200, { ok: true, rev: state.rev });
+    if (url.pathname === '/api/health' && req.method === 'GET') return send(res, 200, { ok: true, rev: loadSpace('').rev, spaces: true });
     if (url.pathname !== '/api/doc') return send(res, 404, { error: 'nicht gefunden' });
 
     const ip = clientIp(req);
     if (blocked(ip)) return send(res, 429, { error: 'zu viele Fehlversuche, bitte später erneut' });
     if (!authOk(req)) { noteFail(ip); return send(res, 401, { error: 'Passwort falsch' }); }
+
+    const sp = spaceOf(url);
+    if (sp === null) return send(res, 400, { error: 'ungültiger Bereichsname' });
+    let state;
+    try { state = loadSpace(sp); } catch (e) { console.error('Bereich nicht lesbar:', sp); return send(res, 500, { error: 'Datei nicht lesbar' }); }
 
     if (req.method === 'GET') return send(res, 200, { rev: state.rev, doc: state.doc });
 
@@ -103,8 +128,8 @@ const server = http.createServer(async (req, res) => {
       let doc;
       try { doc = JSON.parse(await readBody(req)); } catch (e) { return send(res, e.code === 413 ? 413 : 400, { error: 'ungültige Daten' }); }
       if (!doc || typeof doc !== 'object' || !Array.isArray(doc.pages)) return send(res, 400, { error: 'ungültiges Format' });
-      writeState({ rev: state.rev + 1, doc, saved: new Date().toISOString() });
-      return send(res, 200, { rev: state.rev });
+      writeState(sp, { rev: state.rev + 1, doc, saved: new Date().toISOString() });
+      return send(res, 200, { rev: loadSpace(sp).rev });
     }
     return send(res, 405, { error: 'Methode nicht erlaubt' });
   } catch (e) {
