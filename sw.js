@@ -1,5 +1,5 @@
 // Einfacher Service Worker: Netzwerk zuerst, bei fehlendem Netz aus dem Cache.
-const CACHE = 'vokabel-helden-v12';
+const CACHE = 'vokabel-helden-v13';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

@@ -785,6 +785,7 @@ function speakText(w, lang){
   return longestVariant(w.deSay || w.de,2).replace(/\.{2,}|…/g,' ').replace(/\//g,', ').replace(/\s+/g,' ').trim();
 }
 let speakToken=0;
+let TTS_LAST=null;   // Ergebnis der letzten Sprachausgabe (für die Diagnose in den Einstellungen)
 function say(text, lang, rate){
   return new Promise(resolve=>{
     if(!TTS_OK || !text){ resolve(); return; }
@@ -792,12 +793,23 @@ function say(text, lang, rate){
     try{ if(speechSynthesis.speaking||speechSynthesis.pending) speechSynthesis.cancel(); }catch(e){}
     setTimeout(()=>{
       if(tok!==speakToken){ resolve(); return; }
-      const u=new SpeechSynthesisUtterance(text);
-      u.lang = ttsLoc(lang);
-      const v=bestVoice(lang); if(v) u.voice=v;
-      u.rate=rate ?? DB.settings.rate; u.pitch=1; u.volume=1;
-      u.onend=u.onerror=()=>resolve();
-      try{ speechSynthesis.speak(u); }catch(e){ resolve(); }
+      const speakOnce=(useVoice)=>{
+        const u=new SpeechSynthesisUtterance(text);
+        u.lang = ttsLoc(lang);
+        let v=useVoice ? bestVoice(lang) : null; if(v){ try{ u.voice=v; }catch(e){ v=null; } }
+        u.rate=rate ?? DB.settings.rate; u.pitch=1; u.volume=1;
+        const t0=Date.now(), info=err=>({err, ms:Date.now()-t0, len:text.length, voice:v?v.name+' ('+v.lang+')':'Standardstimme', lang:u.lang});
+        u.onend=()=>{ TTS_LAST=info(''); resolve(); };
+        u.onerror=e=>{
+          const code=(e&&e.error)||'unbekannt';
+          if(code==='interrupted'||code==='canceled'){ resolve(); return; }
+          TTS_LAST=info(code);
+          if(useVoice && v && tok===speakToken) speakOnce(false);   // einmal ohne gewählte Stimme versuchen
+          else resolve();
+        };
+        try{ speechSynthesis.speak(u); }catch(e){ TTS_LAST=info('speak-fehlgeschlagen'); resolve(); }
+      };
+      speakOnce(true);
     }, 60);
   });
 }
@@ -1367,6 +1379,7 @@ function viewSettings(){
     <label class="field"><span>Deutsche Stimme</span><select data-sel="deVoice">${opt(deV,st.deVoice,'Automatisch')}</select></label>
     <div class="seg"><button data-act="testVoice" data-l="en">${tlFlag()} Testen</button><button data-act="testVoice" data-l="de">🇩🇪 Testen</button></div>
     ${!TTS_OK?'<p class="small" style="color:var(--bad-d)">Dieses Gerät/dieser Browser kann nicht vorlesen.</p>':''}
+    <p class="small muted" id="voiceDiag" style="margin:8px 0 0">Stimmen auf diesem Gerät: ${VOICES.length} (${tlName()}: ${enV.length}, Deutsch: ${deV.length})${VOICES.length?'':' – das Gerät hat die Liste noch nicht geliefert; einmal „Testen“ tippen und die Seite neu öffnen.'}</p>
     ${noTlVoice()?`<p class="small" style="color:var(--bad-d)">Auf diesem Gerät ist keine ${tlAdj()} Stimme installiert, deshalb wird nichts oder in der falschen Sprache vorgelesen. Auf dem iPad/iPhone: in der Einstellungen-App oben im Suchfeld „Stimmen“ eingeben (oder Bedienungshilfen → Gesprochene Inhalte bzw. Lesen & Sprechen → Stimmen), dann ${tlName()} wählen und eine Stimme laden. Danach die App komplett schließen und neu öffnen.</p>`:''}
   </div>
   ${exSettingsHTML(sw)}
@@ -2018,7 +2031,16 @@ const A={
   potSheet:t=>potSheet(t.dataset.d, t.closest('.pot').dataset.k),
   closeSheet:()=>closeSheet(),
   toggle:t=>{ const k=t.dataset.k; DB.settings[k]=!DB.settings[k]; save(); render(); },
-  testVoice:t=>{ unlockAudio(); say(t.dataset.l==='en'?(isEs()?'¡Hola! Mucho gusto.':'Hello! Nice to meet you!'):'Hallo! Schön, dich zu sehen!', t.dataset.l); },
+  testVoice:async t=>{
+    unlockAudio(); TTS_LAST=null; const el=$('#voiceDiag'); if(el) el.textContent='⏳ Teste …';
+    await say(t.dataset.l==='en'?(isEs()?'¡Hola! Mucho gusto.':'Hello! Nice to meet you!'):'Hallo! Schön, dich zu sehen!', t.dataset.l);
+    const L=TTS_LAST;
+    const msg = !L ? 'Es kam keine Rückmeldung vom Gerät. Bitte Lautlos-Schalter und Lautstärke prüfen und nochmal tippen.'
+      : L.err ? `Das Gerät meldet einen Fehler: „${L.err}“ (Stimme: ${L.voice}, Sprache: ${L.lang}).`
+      : L.ms<300 ? `Das Gerät hat „gesprochen“, aber in nur ${L.ms} ms – vermutlich kam kein Ton. Lautlos-Schalter und Lautstärke prüfen (Stimme: ${L.voice}).`
+      : `Gesprochen mit ${L.voice} (${L.ms} ms). Hast du etwas gehört?`;
+    if(el) el.textContent=msg;
+  },
   resetProgress:async()=>{ if(await askConfirm('Wirklich den ganzen Lernstand zurücksetzen?','Ja, zurücksetzen',true)){ DB.prog={}; DB.stats={days:[],right:0,wrong:0,sessions:0,today:{d:'',n:0}}; DB.pages.forEach(p=>p.words.forEach(w=>stampIn(DB,'l:'+w.id))); stampIn(DB,'sr'); save(); toast('Lernstand zurückgesetzt'); render(); } },
   say:t=>{ unlockAudio(); const it=S&&curItem(); if(it) sayWord(it.w,t.dataset.k); },
   mic:()=>startListening(),
