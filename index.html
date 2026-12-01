@@ -331,7 +331,7 @@ details.how summary{font-weight:800;cursor:pointer;margin:12px 0 4px;color:var(-
 
 /* ---------- Konstanten ---------- */
 const MAXPOT = 4;                       // Lern-Töpfe 1..4; die 5. richtige Antwort = Topf 5 = erledigt (Pokal)
-const APP_VERSION = '15';   // = Cache-Nummer in sw.js; steht unten in den Einstellungen
+const APP_VERSION = '16';   // = Cache-Nummer in sw.js; steht unten in den Einstellungen
 const KEY = 'vokabel-helden.v1';
 const SYNCKEY = 'vokabel-helden.sync';     // Server-Adresse/Passwort: bewusst NICHT in DB (kein Backup, kein Sync)
 const SYNC = {cfg:null, timer:0, busy:false, pending:false, state:'idle', err:'', last:0, lastTry:0, applying:false};
@@ -801,6 +801,7 @@ function say(text, lang, rate){
   return new Promise(resolve=>{
     if(!TTS_OK || !text){ resolve(); return; }
     const tok=++speakToken;
+    try{ allowInSilent(); }catch(e){}
     try{ if(speechSynthesis.speaking||speechSynthesis.pending) speechSynthesis.cancel(); }catch(e){}
     setTimeout(()=>{
       if(tok!==speakToken){ resolve(); return; }
@@ -853,21 +854,28 @@ async function sayAnswerAudio(w){
    2) Ersatz: stilles Audio-Element in Dauerschleife (HTML-Audio ignoriert den Schalter und zieht die Session mit). */
 let SILENT_AUDIO=null, SILENT_MODE='';
 function silentWavUrl(){
-  const n=8000, b=new Uint8Array(44+n), dv=new DataView(b.buffer), w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+  // 2 Sekunden, 16 Bit, mit kaum hörbarem Rauschen (reine Stille wird von iOS teils nicht als "spielt" gewertet)
+  const sr=22050, n=sr*2, b=new Uint8Array(44+n), dv=new DataView(b.buffer), w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
   w(0,'RIFF'); dv.setUint32(4,36+n,true); w(8,'WAVEfmt '); dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
-  dv.setUint32(24,8000,true); dv.setUint32(28,8000,true); dv.setUint16(32,1,true); dv.setUint16(34,8,true); w(36,'data'); dv.setUint32(40,n,true);
-  b.fill(128,44);
+  dv.setUint32(24,sr,true); dv.setUint32(28,sr*2,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true); w(36,'data'); dv.setUint32(40,n,true);
+  for(let i=0;i<sr;i++) dv.setInt16(44+i*2, (i%2?1:-1), true);
   return URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
 }
 function allowInSilent(){
   const on = DB.settings.ignoreSilent!==false;
-  try{ if(navigator.audioSession){ navigator.audioSession.type = on ? 'playback' : 'auto'; SILENT_MODE = on ? 'audioSession' : ''; if(!on && SILENT_AUDIO) SILENT_AUDIO.pause(); return; } }catch(e){}
+  SILENT_MODE='';
+  try{ if(navigator.audioSession){ navigator.audioSession.type = on ? 'playback' : 'auto'; if(on) SILENT_MODE='audioSession'; } }catch(e){}
   try{
-    if(!on){ if(SILENT_AUDIO) SILENT_AUDIO.pause(); SILENT_MODE=''; return; }
-    if(!SILENT_AUDIO){ SILENT_AUDIO=new Audio(silentWavUrl()); SILENT_AUDIO.loop=true; SILENT_AUDIO.setAttribute('playsinline',''); }
-    const pr=SILENT_AUDIO.play(); SILENT_MODE='audio';
-    if(pr&&pr.catch) pr.catch(()=>{ SILENT_MODE=''; });
+    if(!on){ if(SILENT_AUDIO) SILENT_AUDIO.pause(); return; }
+    if(!SILENT_AUDIO){ SILENT_AUDIO=new Audio(silentWavUrl()); SILENT_AUDIO.loop=true; SILENT_AUDIO.volume=0.02; SILENT_AUDIO.setAttribute('playsinline',''); }
+    if(SILENT_AUDIO.paused){ const pr=SILENT_AUDIO.play(); if(pr&&pr.catch) pr.catch(()=>{}); }
+    SILENT_MODE += (SILENT_MODE?'+':'')+'audio';
   }catch(e){}
+}
+function silentState(){
+  if(DB.settings.ignoreSilent===false) return 'Lautlos-Umgehung ist aus.';
+  const playing = SILENT_AUDIO && !SILENT_AUDIO.paused;
+  return 'Lautlos-Umgehung: '+(SILENT_MODE||'nicht möglich')+(playing?', Hilfs-Audio läuft':', Hilfs-Audio läuft NICHT')+'.';
 }
 function unlockAudio(){
   allowInSilent();
@@ -2075,7 +2083,7 @@ const A={
     const msg = !L ? 'Es kam keine Rückmeldung vom Gerät. Bitte Lautlos-Schalter und Lautstärke prüfen und nochmal tippen.'
       : L.err ? `Das Gerät meldet einen Fehler: „${L.err}“ (Stimme: ${L.voice}, Sprache: ${L.lang}).`
       : L.ms<300 ? `Das Gerät hat „gesprochen“, aber in nur ${L.ms} ms – vermutlich kam kein Ton. Lautlos-Schalter und Lautstärke prüfen (Stimme: ${L.voice}).`
-      : `Gesprochen mit ${L.voice} (${L.ms} ms). Hast du etwas gehört? ${DB.settings.ignoreSilent===false?'(Lautlos-Umgehung ist aus.)':SILENT_MODE==='audioSession'?'(Lautlos-Umgehung: Audio-Session aktiv.)':SILENT_MODE==='audio'?'(Lautlos-Umgehung: Hilfs-Audio läuft.)':'(Lautlos-Umgehung: auf diesem Gerät nicht möglich – bitte den Lautlos-Schalter ausschalten.)'}`;
+      : `Gesprochen mit ${L.voice} (${L.ms} ms). Hast du etwas gehört? (${silentState()})`;
     if(el) el.textContent=msg;
   },
   resetProgress:async()=>{ if(await askConfirm('Wirklich den ganzen Lernstand zurücksetzen?','Ja, zurücksetzen',true)){ DB.prog={}; DB.stats={days:[],right:0,wrong:0,sessions:0,today:{d:'',n:0}}; DB.pages.forEach(p=>p.words.forEach(w=>stampIn(DB,'l:'+w.id))); stampIn(DB,'sr'); save(); toast('Lernstand zurückgesetzt'); render(); } },
