@@ -1367,7 +1367,7 @@ function viewSettings(){
     <label class="field"><span>Deutsche Stimme</span><select data-sel="deVoice">${opt(deV,st.deVoice,'Automatisch')}</select></label>
     <div class="seg"><button data-act="testVoice" data-l="en">${tlFlag()} Testen</button><button data-act="testVoice" data-l="de">🇩🇪 Testen</button></div>
     ${!TTS_OK?'<p class="small" style="color:var(--bad-d)">Dieses Gerät/dieser Browser kann nicht vorlesen.</p>':''}
-    ${noTlVoice()?`<p class="small" style="color:var(--bad-d)">Auf diesem Gerät ist keine ${tlAdj()} Stimme installiert, deshalb wird nichts oder in der falschen Sprache vorgelesen. Auf dem iPad/iPhone: Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → ${tlName()} → eine Stimme laden. Danach die App neu öffnen.</p>`:''}
+    ${noTlVoice()?`<p class="small" style="color:var(--bad-d)">Auf diesem Gerät ist keine ${tlAdj()} Stimme installiert, deshalb wird nichts oder in der falschen Sprache vorgelesen. Auf dem iPad/iPhone: in der Einstellungen-App oben im Suchfeld „Stimmen“ eingeben (oder Bedienungshilfen → Gesprochene Inhalte bzw. Lesen & Sprechen → Stimmen), dann ${tlName()} wählen und eine Stimme laden. Danach die App komplett schließen und neu öffnen.</p>`:''}
   </div>
   ${exSettingsHTML(sw)}
   ${scanSettingsHTML()}
