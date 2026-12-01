@@ -331,7 +331,7 @@ details.how summary{font-weight:800;cursor:pointer;margin:12px 0 4px;color:var(-
 
 /* ---------- Konstanten ---------- */
 const MAXPOT = 4;                       // Lern-Töpfe 1..4; die 5. richtige Antwort = Topf 5 = erledigt (Pokal)
-const APP_VERSION = '14';   // = Cache-Nummer in sw.js; steht unten in den Einstellungen
+const APP_VERSION = '15';   // = Cache-Nummer in sw.js; steht unten in den Einstellungen
 const KEY = 'vokabel-helden.v1';
 const SYNCKEY = 'vokabel-helden.sync';     // Server-Adresse/Passwort: bewusst NICHT in DB (kein Backup, kein Sync)
 const SYNC = {cfg:null, timer:0, busy:false, pending:false, state:'idle', err:'', last:0, lastTry:0, applying:false};
@@ -473,7 +473,7 @@ function parseVocabText(text, defPage, defTitle){
 }
 
 /* ---------- Daten ---------- */
-const DEF = {scanModel:'claude-sonnet-5-5', reward:'mix', cheer:true, theme:'mix', sound:true, speakQ:true, speakA:true, speakEx:true, autoEx:true, rate:0.9, enVoice:'', esVoice:'', deVoice:'', lang:'en', size:10, dir:'mix', mode:'speak', selected:[], name:''};
+const DEF = {scanModel:'claude-sonnet-5-5', reward:'mix', cheer:true, theme:'mix', sound:true, speakQ:true, speakA:true, speakEx:true, autoEx:true, ignoreSilent:true, rate:0.9, enVoice:'', esVoice:'', deVoice:'', lang:'en', size:10, dir:'mix', mode:'speak', selected:[], name:''};
 let DB = loadDB();
 applyLang();
 
@@ -668,10 +668,20 @@ function expandContr(s){
   return s.replace(/\bi'm\b/g,'i am').replace(/\b(you|we|they)'re\b/g,'$1 are')
     .replace(/\b(what|where|who|how|it|that|here|there|he|she)'s\b/g,'$1 is');
 }
+// Spanisch gesprochen: Wörter, die gleich klingen, aber anders geschrieben werden, zählen als gleich
+// (b/v, ll/y, stummes h, c/z/s, qu/k, g/j vor e·i). Nur für die Sprach-Prüfung, beim Schreiben zählt die Schreibweise.
+function phonEs(t){
+  return t.replace(/ch/g,'§').replace(/h/g,'')
+    .replace(/qu(?=[ei])/g,'k').replace(/gu(?=[ei])/g,'¶')
+    .replace(/c(?=[ei])/g,'s').replace(/z/g,'s').replace(/c/g,'k')
+    .replace(/g(?=[ei])/g,'j').replace(/v/g,'b').replace(/ll/g,'y')
+    .replace(/¶/g,'g').replace(/§/g,'ch');
+}
 function canon(s, lang, homo){
   let r=s.replace(/-/g,' ').split(' ').filter(Boolean).map(t=>{
     if(/^\d{1,3}$/.test(t)) t = numWords(t,lang) || t;
     if(homo && lang==='en' && !isEs()) t = HOMO_EN[t] || t;
+    if(homo && lang==='en' && isEs()) t = phonEs(t);
     return t;
   }).join(' ');
   // "one hundred and twenty" = "one hundred twenty"; "a hundred" = "one hundred"; "einhundert" = "hundert"
@@ -838,7 +848,29 @@ async function sayAnswerAudio(w){
   }
   if(ex){ if(tok!==speakToken) return; await say(ex,'en',DB.settings.rate); }
 }
+/* iPhone/iPad: Der Lautlos-Schalter stumm­schaltet sonst die Sprachausgabe im Browser.
+   1) Audio-Session-API (iOS/Safari): Kategorie "playback" = Ton auch bei Lautlos.
+   2) Ersatz: stilles Audio-Element in Dauerschleife (HTML-Audio ignoriert den Schalter und zieht die Session mit). */
+let SILENT_AUDIO=null, SILENT_MODE='';
+function silentWavUrl(){
+  const n=8000, b=new Uint8Array(44+n), dv=new DataView(b.buffer), w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+  w(0,'RIFF'); dv.setUint32(4,36+n,true); w(8,'WAVEfmt '); dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
+  dv.setUint32(24,8000,true); dv.setUint32(28,8000,true); dv.setUint16(32,1,true); dv.setUint16(34,8,true); w(36,'data'); dv.setUint32(40,n,true);
+  b.fill(128,44);
+  return URL.createObjectURL(new Blob([b],{type:'audio/wav'}));
+}
+function allowInSilent(){
+  const on = DB.settings.ignoreSilent!==false;
+  try{ if(navigator.audioSession){ navigator.audioSession.type = on ? 'playback' : 'auto'; SILENT_MODE = on ? 'audioSession' : ''; if(!on && SILENT_AUDIO) SILENT_AUDIO.pause(); return; } }catch(e){}
+  try{
+    if(!on){ if(SILENT_AUDIO) SILENT_AUDIO.pause(); SILENT_MODE=''; return; }
+    if(!SILENT_AUDIO){ SILENT_AUDIO=new Audio(silentWavUrl()); SILENT_AUDIO.loop=true; SILENT_AUDIO.setAttribute('playsinline',''); }
+    const pr=SILENT_AUDIO.play(); SILENT_MODE='audio';
+    if(pr&&pr.catch) pr.catch(()=>{ SILENT_MODE=''; });
+  }catch(e){}
+}
 function unlockAudio(){
+  allowInSilent();
   try{ if(TTS_OK){ const u=new SpeechSynthesisUtterance(' '); u.volume=0; speechSynthesis.speak(u); } }catch(e){}
   try{ AC = AC || new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==='suspended') AC.resume(); }catch(e){}
 }
@@ -1374,6 +1406,7 @@ function viewSettings(){
   <div class="panel"><h3>Ton & Sprache</h3>
     ${sw('sound','Geräusche','Kleine Töne bei richtig und falsch')}
     ${sw('speakQ','Frage automatisch vorlesen','Die Karte wird beim Erscheinen gesprochen')}
+    ${sw('ignoreSilent','Auch im Lautlos-Modus sprechen','Sonst bleibt die App stumm, wenn am iPhone/iPad der Lautlos-Schalter an ist')}
     ${sw('speakA','Antwort nach dem Prüfen vorlesen','Das '+tlAdj()+' Wort wird noch einmal gesprochen')}
     <label class="field" style="margin-top:12px"><span>Sprechtempo</span><input type="range" min="0.5" max="1.1" step="0.05" value="${st.rate}" data-range="rate"></label>
     <label class="field"><span>${isEs()?'Spanische':'Englische'} Stimme</span><select data-sel="${isEs()?'esVoice':'enVoice'}">${opt(enV,isEs()?st.esVoice:st.enVoice,isEs()?'Automatisch (beste Stimme aus Spanien)':'Automatisch (beste britische Stimme)')}</select></label>
@@ -2034,7 +2067,7 @@ const A={
   start:()=>startSession(),
   potSheet:t=>potSheet(t.dataset.d, t.closest('.pot').dataset.k),
   closeSheet:()=>closeSheet(),
-  toggle:t=>{ const k=t.dataset.k; DB.settings[k]=!DB.settings[k]; save(); render(); },
+  toggle:t=>{ const k=t.dataset.k; DB.settings[k]=!DB.settings[k]; save(); if(k==='ignoreSilent') allowInSilent(); render(); },
   testVoice:async t=>{
     unlockAudio(); TTS_LAST=null; const el=$('#voiceDiag'); if(el) el.textContent='⏳ Teste …';
     await say(t.dataset.l==='en'?(isEs()?'¡Hola! Mucho gusto.':'Hello! Nice to meet you!'):'Hallo! Schön, dich zu sehen!', t.dataset.l);
@@ -2042,7 +2075,7 @@ const A={
     const msg = !L ? 'Es kam keine Rückmeldung vom Gerät. Bitte Lautlos-Schalter und Lautstärke prüfen und nochmal tippen.'
       : L.err ? `Das Gerät meldet einen Fehler: „${L.err}“ (Stimme: ${L.voice}, Sprache: ${L.lang}).`
       : L.ms<300 ? `Das Gerät hat „gesprochen“, aber in nur ${L.ms} ms – vermutlich kam kein Ton. Lautlos-Schalter und Lautstärke prüfen (Stimme: ${L.voice}).`
-      : `Gesprochen mit ${L.voice} (${L.ms} ms). Hast du etwas gehört?`;
+      : `Gesprochen mit ${L.voice} (${L.ms} ms). Hast du etwas gehört? ${DB.settings.ignoreSilent===false?'(Lautlos-Umgehung ist aus.)':SILENT_MODE==='audioSession'?'(Lautlos-Umgehung: Audio-Session aktiv.)':SILENT_MODE==='audio'?'(Lautlos-Umgehung: Hilfs-Audio läuft.)':'(Lautlos-Umgehung: auf diesem Gerät nicht möglich – bitte den Lautlos-Schalter ausschalten.)'}`;
     if(el) el.textContent=msg;
   },
   resetProgress:async()=>{ if(await askConfirm('Wirklich den ganzen Lernstand zurücksetzen?','Ja, zurücksetzen',true)){ DB.prog={}; DB.stats={days:[],right:0,wrong:0,sessions:0,today:{d:'',n:0}}; DB.pages.forEach(p=>p.words.forEach(w=>stampIn(DB,'l:'+w.id))); stampIn(DB,'sr'); save(); toast('Lernstand zurückgesetzt'); render(); } },
@@ -2395,11 +2428,12 @@ setTimeout(()=>{ try{
   if(miss.length) runGenEx(miss,true);
 }catch(e){} }, SYNC.cfg ? 7000 : 3500);
 document.addEventListener('pointerdown',e=>{ if(e.target.closest && e.target.closest('.accents')) e.preventDefault(); });
+document.addEventListener('visibilitychange',()=>{ try{ if(document.visibilityState==='hidden' && SILENT_AUDIO) SILENT_AUDIO.pause(); else if(document.visibilityState==='visible' && SILENT_MODE==='audio' && SILENT_AUDIO && DB.settings.ignoreSilent!==false) SILENT_AUDIO.play().catch(()=>{}); }catch(e){} });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && SYNC.cfg && Date.now()-SYNC.lastTry>60000) syncNow(false); });
 window.addEventListener('online',()=>scheduleSync(1000));
 
 // Für Tests
-window.__app={setLang,tl,untouchedSeed,normBase,numWords,hintPattern,hintInfo,exOf,exKey,genExamples,runGenEx,sayAnswerAudio,save,mergePage,syncMerge,syncRemoteView,syncBuildDoc,syncCanon,syncNow,get SYNC(){return SYNC},stampIn,splitPl,parenVariants,speakText,pageGroups,wordStatus,findWord,enDisp,nextLevel,matchSpoken,matchTyped,answersFor,parseVocabText,potSVG,reward,cheer,startFromPot,praiseText,get DB(){return DB},get S(){return S},get FX(){return FX}};
+window.__app={allowInSilent,get SILENT_MODE(){return SILENT_MODE},setLang,tl,untouchedSeed,normBase,numWords,hintPattern,hintInfo,exOf,exKey,genExamples,runGenEx,sayAnswerAudio,save,mergePage,syncMerge,syncRemoteView,syncBuildDoc,syncCanon,syncNow,get SYNC(){return SYNC},stampIn,splitPl,parenVariants,speakText,pageGroups,wordStatus,findWord,enDisp,nextLevel,matchSpoken,matchTyped,answersFor,parseVocabText,potSVG,reward,cheer,startFromPot,praiseText,get DB(){return DB},get S(){return S},get FX(){return FX}};
 </script>
 </body>
 </html>

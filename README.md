@@ -69,3 +69,7 @@ Tipp für gute Ergebnisse: nur die Vokabelspalten, gerade von oben, gut beleucht
 Format pro Zeile: `englisch [Lautschrift] | deutsch`. Mehrere deutsche Bedeutungen mit `;` oder `,` trennen – jede gilt als richtige Antwort.
 Eine Zeile `# Seite 191 | Überschrift` am Anfang legt Seitenzahl und Titel fest; so lassen sich auch mehrere Seiten auf einmal einfügen.
 Einzelne Vokabeln lassen sich unter „Vokabeln → Seite antippen → ✏️“ korrigieren.
+
+### Lautlos-Modus (iPhone) und Spanisch sprechen
+- Einstellungen → „Auch im Lautlos-Modus sprechen“ (standardmäßig an): die App versucht, trotz Lautlos-Schalter zu sprechen.
+- Beim Sprechen zählen im Spanischen gleich klingende Schreibweisen als richtig (b/v, ll/y, stummes h, c/z/s, qu/k, g/j). Beim Schreiben gilt weiterhin die genaue Schreibweise.
